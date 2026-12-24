@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>日本語チェック</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #faf8f4; color: #2a2723; font: 18px/1.9 "Hiragino Sans", "Yu Gothic", "Noto Sans JP", Meiryo, sans-serif; -webkit-text-size-adjust: 100%; }
+main { max-width: 560px; margin: 0 auto; padding: 20px 16px 120px; }
+h1 { font-size: 24px; line-height: 1.5; margin: 24px 0 12px; }
+h2 { font-size: 21px; line-height: 1.9; margin: 0 0 8px; }
+p { margin: 0 0 12px; }
+.klein { font-size: 14px; color: #6f675d; }
+.satz { display: block; width: 100%; min-height: 48px; padding: 6px 12px; margin: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.satz.an { background: #f7dfc2; }
+.wahl { display: block; padding-left: 1.6em; text-indent: -1.2em; font-size: 16px; line-height: 1.7; }
+.wahl.gut { font-weight: 700; }
+textarea { display: block; width: 100%; margin: 4px 0 14px; padding: 8px 12px; border: 1px solid #c9b8a0; border-radius: 8px; background: #fff; color: inherit; font-family: inherit; font-size: 17px; line-height: 1.6; }
+details { margin-top: 24px; border-top: 1px solid #e3dccf; padding-top: 8px; }
+summary { min-height: 48px; padding: 8px 0; color: #6f675d; font-size: 16px; cursor: pointer; }
+footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #faf8f4; border-top: 1px solid #e3dccf; }
+footer div { max-width: 560px; margin: 0 auto; display: flex; gap: 10px; }
+.knopf { flex: 1; min-height: 52px; border: 0; border-radius: 10px; background: #56633a; color: #fff; font-family: inherit; font-size: 18px; font-weight: 700; line-height: 1.3; cursor: pointer; }
+.knopf:disabled { opacity: .55; cursor: default; }
+.knopf.breit { display: block; width: 100%; margin-top: 12px; }
+.knopf.leise { flex: 0 0 auto; padding: 0 18px; background: #e9e3d7; color: #2a2723; font-weight: 400; }
+button:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 3px solid #b5673a; outline-offset: 2px; }
+rt { font-size: 10px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="inhalt"></main>
+<footer><div id="fuss"></div></footer>
+<script>
+"use strict";
+const BRIEFKASTEN = ""; // traegt seite_bauen.py aus briefkasten.txt ein
+const paket = Number(new URLSearchParams(location.search).get("p")) || 1;
+const inhalt = document.getElementById("inhalt"), fuss = document.getElementById("fuss");
+const platz = "nihongo-check-" + paket;
+let runden = [], runde = 0, stelle = 0;
+let stand = { an: {}, neu: {}, fragen: {}, fertig: {}, gesendet: {}, runde: 0, stelle: -1 };
+try { stand = Object.assign(stand, JSON.parse(localStorage.getItem(platz) || "{}")); } catch (e) {}
+function merken() { try { localStorage.setItem(platz, JSON.stringify(stand)); } catch (e) {} }
+
+function el(art, klasse, html) {
+  const e = document.createElement(art);
+  if (klasse) e.className = klasse;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+function knopf(text, tun, leise) {
+  const b = el("button", "knopf" + (leise ? " leise" : ""));
+  b.type = "button"; b.textContent = text; b.onclick = tun;
+  return b;
+}
+function seite(teile, knoepfe) {
+  inhalt.replaceChildren(...teile); fuss.replaceChildren(...knoepfe); window.scrollTo(0, 0);
+}
+
+function start() {
+  stand.runde = runde; stand.stelle = -1; merken();
+  seite([
+    el("h1", "", "日本語チェック"),
+    el("p", "", "変だなと思う文をタップしてください。<br>それだけです。"),
+    el("p", "", "直し方は、書いても、キーボードのマイクで話してもOKです。"),
+    el("p", "", "文章は" + runden[runde].length + "つ、約5分です。"),
+    el("p", "klein", "日本語を勉強している人のための文章です。AIを使って書いたので、自然かどうか知りたいです。"),
+  ], [knopf("はじめる", () => zeige(0))]);
+}
+
+function zeile(id, html, original, hinweis) {
+  const kiste = el("div"), b = el("button", "satz", html), f = el("textarea");
+  b.type = "button"; f.rows = 2; f.placeholder = hinweis; f.setAttribute("aria-label", hinweis);
+  f.value = id in stand.neu ? stand.neu[id] : original;
+  function malen() { const an = !!stand.an[id]; b.classList.toggle("an", an); b.setAttribute("aria-pressed", an); f.hidden = !an; }
+  b.onclick = () => { if (stand.an[id]) delete stand.an[id]; else stand.an[id] = 1; merken(); malen(); weiterText(); };
+  f.oninput = () => { stand.neu[id] = f.value; merken(); };
+  malen(); kiste.append(b, f);
+  return kiste;
+}
+function markiert(t) { return Object.keys(stand.an).some((id) => id.split("-")[0] === String(t.nr)); }
+function weiterText() {
+  const b = document.getElementById("weiter");
+  if (b) b.textContent = markiert(runden[runde][stelle]) ? "次へ" : "全部OK、次へ";
+}
+
+function zeige(n) {
+  stelle = n; stand.runde = runde; stand.stelle = n; merken();
+  const t = runden[runde][n];
+  const teile = [el("p", "klein", (n + 1) + " / " + runden[runde].length + "　" + t.art), el("h2", "", t.titel)];
+  t.saetze.forEach((s, i) => teile.push(zeile(t.nr + "-" + (i + 1), s[0], s[1], "どう直しますか（なくてもOK）")));
+  if (t.fragen.length) {
+    const d = el("details"), z = el("summary", "", "問題も見る（時間があれば）");
+    d.append(z, el("p", "klein", "◎が正しい答えです。変な問題をタップしてください。"));
+    t.fragen.forEach((f, i) => d.append(zeile(t.nr + "-問" + (i + 1), f, "", "どこが変ですか（なくてもOK）")));
+    d.ontoggle = () => { if (d.open) { stand.fragen[t.nr] = 1; merken(); } };
+    d.open = t.fragen.some((_, i) => stand.an[t.nr + "-問" + (i + 1)]);
+    teile.push(d);
+  }
+  const w = knopf("", () => (n + 1 < runden[runde].length ? zeige(n + 1) : ende()));
+  w.id = "weiter";
+  seite(teile, [knopf("戻る", () => (n ? zeige(n - 1) : start()), true), w]);
+  weiterText();
+}
+
+function ergebnis() {
+  const aus = ["日本語チェック " + paket + "-" + (runde + 1)], ok = [], gesehen = [];
+  for (const t of runden[runde]) {
+    if (!markiert(t)) ok.push(t.nr);
+    if (stand.fragen[t.nr]) gesehen.push(t.nr);
+    const ids = t.saetze.map((s, i) => [t.nr + "-" + (i + 1), s[1]]).concat(t.fragen.map((f, i) => [t.nr + "-問" + (i + 1), ""]));
+    for (const [id, original] of ids) {
+      if (!stand.an[id]) continue;
+      const neu = (stand.neu[id] || "").replace(/\s+/g, " ").trim();
+      aus.push(id + (neu && neu !== original ? " → " + neu : " ？"));
+    }
+  }
+  if (ok.length) aus.push("OK: " + ok.join(", "));
+  if (gesehen.length) aus.push("問題も見た: " + gesehen.join(", "));
+  const notiz = (stand.neu["notiz-" + runde] || "").replace(/\s+/g, " ").trim();
+  if (notiz) aus.push("ひとこと: " + notiz);
+  return aus.join("\n");
+}
+
+function ende() {
+  const r = runde, nid = "notiz-" + r;
+  stand.stelle = runden[r].length; stand.fertig[r] = 1; merken();
+  const info = el("p"), notiz = el("textarea"), hilfe = el("div");
+  let laeuft = false;
+  info.setAttribute("role", "status");
+  notiz.rows = 3; notiz.value = stand.neu[nid] || "";
+  notiz.placeholder = "ほかに気づいたこと、お名前など（なくてもOK）";
+  notiz.setAttribute("aria-label", notiz.placeholder);
+  notiz.oninput = () => { stand.neu[nid] = notiz.value; merken(); malen(); };
+
+  async function kopieren() {
+    const text = ergebnis();
+    try { await navigator.clipboard.writeText(text); info.textContent = "コピーしました。メッセージに貼ってください。"; }
+    catch (e) {
+      const f = el("textarea"); f.value = text; f.rows = 6; f.readOnly = true; info.after(f); f.select();
+      info.textContent = "下の文字をコピーして送ってください。";
+    }
+  }
+  async function teilen() {
+    const text = ergebnis();
+    if (navigator.share) {
+      try { await navigator.share({ text }); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    location.href = "https://line.me/R/share?text=" + encodeURIComponent(text);
+  }
+  async function abschicken() {
+    const text = ergebnis(), halt = new AbortController(), uhr = setTimeout(() => halt.abort(), 25000);
+    let gut = false;
+    laeuft = true; info.textContent = ""; malen();
+    try {
+      const a = await fetch(BRIEFKASTEN, { method: "POST", body: text, signal: halt.signal });
+      gut = a.ok && (await a.text()).trim() === "ok";
+    } catch (e) {}
+    clearTimeout(uhr); laeuft = false;
+    if (gut) { stand.gesendet[r] = text; merken(); }
+    else { info.textContent = "送れませんでした。もう一度「送る」を押すか、下のボタンで送ってください。"; hilfe.hidden = false; }
+    malen();
+  }
+
+  const ab = knopf("送る", BRIEFKASTEN ? abschicken : teilen);
+  ab.id = "senden";
+  const offen = runden.map((_, i) => i).filter((i) => !stand.fertig[i]);
+  const mehr = knopf("もう5分やる（あと" + offen.length + "回）", () => { runde = offen[0]; zeige(0); }, true);
+  if (BRIEFKASTEN) hilfe.append(knopf("LINEなどで送る", teilen, true));
+  hilfe.append(knopf("コピーする", kopieren, true));
+  hilfe.hidden = !!BRIEFKASTEN;
+  for (const b of [mehr, ...hilfe.children]) b.classList.add("breit");
+  function malen() {
+    if (!BRIEFKASTEN) { mehr.hidden = !offen.length; return; }
+    const da = stand.gesendet[r] === ergebnis();
+    ab.textContent = laeuft ? "送っています…" : da ? "届きました" : "送る";
+    ab.disabled = laeuft || da;
+    mehr.hidden = !da || !offen.length; // erst senden, dann weiter
+    if (da) { info.textContent = "届きました。ありがとうございます！"; hilfe.hidden = true; }
+    else if (info.textContent.startsWith("届きました")) info.textContent = "";
+  }
+  seite([el("h1", "", "おつかれさまでした！"),
+    el("p", "", BRIEFKASTEN ? "最後に「送る」を押してください。アプリを作っている友だちにメールで届きます。" : "最後に「送る」を押してください。"),
+    notiz, info, hilfe, mehr], [knopf("戻る", () => zeige(runden[r].length - 1), true), ab]);
+  malen();
+}
+
+window.paketDaten = (daten) => {
+  runden = daten;
+  runde = Math.min(stand.runde || 0, runden.length - 1);
+  if (stand.stelle >= runden[runde].length) ende();
+  else if (stand.stelle >= 0) zeige(stand.stelle);
+  else start();
+};
+const s = document.createElement("script");
+s.src = "p/" + String(paket).padStart(2, "0") + ".js";
+s.onerror = () => seite([el("h1", "", "ページが見つかりません"), el("p", "", "リンクをもう一度確認してください。")], []);
+document.body.append(s);
+</script>
+</body>
+</html>
