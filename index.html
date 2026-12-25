@@ -98,7 +98,7 @@ function start() {
     el("h1", "", "日本語チェック"),
     el("p", "", "変だなと思う文をタップしてください。<br>それだけです。"),
     el("p", "", "直し方は、書いても、キーボードのマイクで話してもOKです。"),
-    el("p", "", "<b>1回は文章5つ、約5分です。1回だけで大丈夫です。</b><br>終わったあと、時間があればもう1回できます。毎回、ちがう文章が出ます。"),
+    el("p", "", "<b>1回は文章4〜5つ、5〜8分くらいです。1回だけで大丈夫です。</b><br>終わったあと、時間があればもう1回できます。毎回、ちがう文章が出ます。"),
     el("p", "klein", "日本語を勉強している人のための文章です。AIを使って書いたので、自然かどうか知りたいです。"),
     info,
   ], [b]);
@@ -206,7 +206,7 @@ function ende() {
 
   const ab = knopf("送る", BRIEFKASTEN ? abschicken : teilen);
   ab.id = "senden";
-  const mehr = el("div"), mehrInfo = el("p"), nochmal = knopf("もう1回やる（約5分）", () => holen(nochmal, mehrInfo), true);
+  const mehr = el("div"), mehrInfo = el("p"), nochmal = knopf("もう1回やる（5〜8分）", () => holen(nochmal, mehrInfo), true);
   mehrInfo.setAttribute("role", "status");
   mehr.append(el("p", "", "ここで終わりで大丈夫です。時間があれば、もう1回お願いします。"), nochmal, mehrInfo);
   if (BRIEFKASTEN) hilfe.append(knopf("LINEなどで送る", teilen, true));
