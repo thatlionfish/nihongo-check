@@ -40,13 +40,41 @@ rt { font-size: 10px; }
 <script>
 "use strict";
 const BRIEFKASTEN = "https://script.google.com/macros/s/AKfycbzDBxdwvi3ruJUnrJX6rP9e8T5-VMjPWjYZEph3-QwxXJ06rlbq26gxh-OXzAvi6_4mSA/exec"; // traegt seite_bauen.py aus briefkasten.txt ein
-const paket = Number(new URLSearchParams(location.search).get("p")) || 1;
+const vorgabe = (new URLSearchParams(location.search).get("r") || "").match(/^\d{1,2}-[1-4]$/); // ?r=3-2 zeigt genau diese Runde
 const inhalt = document.getElementById("inhalt"), fuss = document.getElementById("fuss");
-const platz = "nihongo-check-" + paket;
-let runden = [], runde = 0, stelle = 0;
-let stand = { an: {}, neu: {}, fragen: {}, fertig: {}, gesendet: {}, runde: 0, stelle: -1 };
+const platz = "nihongo-check" + (vorgabe ? "-" + vorgabe[0] : "");
+let texte = [];
+let stand = { id: "", runde: "", stelle: 0, an: {}, neu: {}, fragen: {}, gesendet: {}, name: "" };
 try { stand = Object.assign(stand, JSON.parse(localStorage.getItem(platz) || "{}")); } catch (e) {}
+if (!stand.id) stand.id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
 function merken() { try { localStorage.setItem(platz, JSON.stringify(stand)); } catch (e) {} }
+
+async function post(text) {
+  const halt = new AbortController(), uhr = setTimeout(() => halt.abort(), 25000);
+  try {
+    const a = await fetch(BRIEFKASTEN, { method: "POST", body: text, signal: halt.signal });
+    return a.ok ? (await a.text()).trim() : "";
+  } catch (e) { return ""; } finally { clearTimeout(uhr); }
+}
+function laden(runde, dann, fehler) {
+  const [p, r] = runde.split("-").map(Number), s = document.createElement("script");
+  window.paketDaten = (daten) => { texte = daten[r - 1]; stand.runde = runde; dann(); };
+  s.src = "p/" + String(p).padStart(2, "0") + ".js";
+  s.onload = () => s.remove();
+  s.onerror = () => { s.remove(); fehler(); };
+  document.body.append(s);
+}
+// Holt die naechste freie Runde vom Briefkasten; der merkt sich, wer was hat.
+async function holen(b, info) {
+  const vorher = b.textContent;
+  b.disabled = true; b.textContent = "準備しています…"; info.textContent = "";
+  const fehler = () => { b.disabled = false; b.textContent = vorher; info.textContent = "つながりませんでした。もう一度押してください。"; };
+  const a = BRIEFKASTEN ? await post("weiter " + stand.id) : "runde 1-1";
+  if (a === "alles") return seite([el("h1", "", "全部終わりました！"), el("p", "", "もうチェックする文章はありません。ありがとうございます！")], []);
+  if (!/^runde \d{1,2}-[1-4]$/.test(a)) return fehler();
+  const runde = a.slice(6);
+  laden(runde, () => { delete stand.gesendet[runde]; zeige(0); }, fehler);
+}
 
 function el(art, klasse, html) {
   const e = document.createElement(art);
@@ -64,14 +92,16 @@ function seite(teile, knoepfe) {
 }
 
 function start() {
-  stand.runde = runde; stand.stelle = -1; merken();
+  const info = el("p"), b = knopf("はじめる", () => (stand.runde ? zeige(0) : holen(b, info)));
+  info.setAttribute("role", "status");
   seite([
     el("h1", "", "日本語チェック"),
     el("p", "", "変だなと思う文をタップしてください。<br>それだけです。"),
     el("p", "", "直し方は、書いても、キーボードのマイクで話してもOKです。"),
-    el("p", "", "文章は" + runden[runde].length + "つ、約5分です。"),
+    el("p", "", "<b>1回は文章5つ、約5分です。1回だけで大丈夫です。</b><br>終わったあと、時間があればもう1回できます。毎回、ちがう文章が出ます。"),
     el("p", "klein", "日本語を勉強している人のための文章です。AIを使って書いたので、自然かどうか知りたいです。"),
-  ], [knopf("はじめる", () => zeige(0))]);
+    info,
+  ], [b]);
 }
 
 function zeile(id, html, original, hinweis) {
@@ -87,13 +117,13 @@ function zeile(id, html, original, hinweis) {
 function markiert(t) { return Object.keys(stand.an).some((id) => id.split("-")[0] === String(t.nr)); }
 function weiterText() {
   const b = document.getElementById("weiter");
-  if (b) b.textContent = markiert(runden[runde][stelle]) ? "次へ" : "全部OK、次へ";
+  if (b) b.textContent = markiert(texte[stand.stelle]) ? "次へ" : "全部OK、次へ";
 }
 
 function zeige(n) {
-  stelle = n; stand.runde = runde; stand.stelle = n; merken();
-  const t = runden[runde][n];
-  const teile = [el("p", "klein", (n + 1) + " / " + runden[runde].length + "　" + t.art), el("h2", "", t.titel)];
+  stand.stelle = n; merken();
+  const t = texte[n], schon = Object.keys(stand.gesendet).filter((x) => x !== stand.runde).length;
+  const teile = [el("p", "klein", (schon ? schon + 1 + "回目　" : "") + (n + 1) + " / " + texte.length + "　" + t.art), el("h2", "", t.titel)];
   t.saetze.forEach((s, i) => teile.push(zeile(t.nr + "-" + (i + 1), s[0], s[1], "どう直しますか（なくてもOK）")));
   if (t.fragen.length) {
     const d = el("details"), z = el("summary", "", "問題も見る（時間があれば）");
@@ -103,15 +133,15 @@ function zeige(n) {
     d.open = t.fragen.some((_, i) => stand.an[t.nr + "-問" + (i + 1)]);
     teile.push(d);
   }
-  const w = knopf("", () => (n + 1 < runden[runde].length ? zeige(n + 1) : ende()));
+  const w = knopf("", () => (n + 1 < texte.length ? zeige(n + 1) : ende()));
   w.id = "weiter";
   seite(teile, [knopf("戻る", () => (n ? zeige(n - 1) : start()), true), w]);
   weiterText();
 }
 
 function ergebnis() {
-  const aus = ["日本語チェック " + paket + "-" + (runde + 1)], ok = [], gesehen = [];
-  for (const t of runden[runde]) {
+  const aus = ["日本語チェック " + stand.runde], ok = [], gesehen = [];
+  for (const t of texte) {
     if (!markiert(t)) ok.push(t.nr);
     if (stand.fragen[t.nr]) gesehen.push(t.nr);
     const ids = t.saetze.map((s, i) => [t.nr + "-" + (i + 1), s[1]]).concat(t.fragen.map((f, i) => [t.nr + "-問" + (i + 1), ""]));
@@ -123,7 +153,7 @@ function ergebnis() {
   }
   if (ok.length) aus.push("OK: " + ok.join(", "));
   if (gesehen.length) aus.push("問題も見た: " + gesehen.join(", "));
-  const notiz = (stand.neu["notiz-" + runde] || "").split("\n").map((z) => z.trim()).filter(Boolean).join(" / ");
+  const notiz = (stand.neu["notiz-" + stand.runde] || "").split("\n").map((z) => z.trim()).filter(Boolean).join(" / ");
   const name = (stand.name || "").trim();
   if (notiz) aus.push("ひとこと: " + notiz);
   if (name) aus.push("名前: " + name);
@@ -131,8 +161,8 @@ function ergebnis() {
 }
 
 function ende() {
-  const r = runde, nid = "notiz-" + r;
-  stand.stelle = runden[r].length; stand.fertig[r] = 1; merken();
+  const r = stand.runde, nid = "notiz-" + r;
+  stand.stelle = texte.length; merken();
   const info = el("p"), notiz = el("textarea"), name = el("input"), hilfe = el("div");
   let laeuft = false;
   info.setAttribute("role", "status");
@@ -165,14 +195,10 @@ function ende() {
     location.href = "https://line.me/R/share?text=" + encodeURIComponent(text);
   }
   async function abschicken() {
-    const text = ergebnis(), halt = new AbortController(), uhr = setTimeout(() => halt.abort(), 25000);
-    let gut = false;
+    const text = ergebnis();
     laeuft = true; info.textContent = ""; malen();
-    try {
-      const a = await fetch(BRIEFKASTEN, { method: "POST", body: text, signal: halt.signal });
-      gut = a.ok && (await a.text()).trim() === "ok";
-    } catch (e) {}
-    clearTimeout(uhr); laeuft = false;
+    const gut = (await post(text)) === "ok";
+    laeuft = false;
     if (gut) { stand.gesendet[r] = text; merken(); }
     else { info.textContent = "送れませんでした。もう一度「送る」を押すか、下のボタンで送ってください。"; hilfe.hidden = false; }
     malen();
@@ -180,39 +206,33 @@ function ende() {
 
   const ab = knopf("送る", BRIEFKASTEN ? abschicken : teilen);
   ab.id = "senden";
-  const offen = runden.map((_, i) => i).filter((i) => !stand.fertig[i]);
-  const mehr = knopf("もう5分やる（あと" + offen.length + "回）", () => { runde = offen[0]; zeige(0); }, true);
+  const mehr = el("div"), mehrInfo = el("p"), nochmal = knopf("もう1回やる（約5分）", () => holen(nochmal, mehrInfo), true);
+  mehrInfo.setAttribute("role", "status");
+  mehr.append(el("p", "", "ここで終わりで大丈夫です。時間があれば、もう1回お願いします。"), nochmal, mehrInfo);
   if (BRIEFKASTEN) hilfe.append(knopf("LINEなどで送る", teilen, true));
   hilfe.append(knopf("コピーする", kopieren, true));
   hilfe.hidden = !!BRIEFKASTEN;
-  for (const b of [mehr, ...hilfe.children]) b.classList.add("breit");
+  for (const b of [nochmal, ...hilfe.children]) b.classList.add("breit");
   function malen() {
-    if (!BRIEFKASTEN) { mehr.hidden = !offen.length; return; }
+    if (!BRIEFKASTEN) { mehr.hidden = true; return; }
     const da = stand.gesendet[r] === ergebnis();
     ab.textContent = laeuft ? "送っています…" : da ? "届きました" : "送る";
     ab.disabled = laeuft || da;
-    mehr.hidden = !da || !offen.length; // erst senden, dann weiter
+    mehr.hidden = !da || !!vorgabe; // erst senden, dann weiter
     if (da) { info.textContent = "届きました。ありがとうございます！"; hilfe.hidden = true; }
     else if (info.textContent.startsWith("届きました")) info.textContent = "";
   }
   seite([el("h1", "", "おつかれさまでした！"),
     el("p", "", BRIEFKASTEN ? "最後に「送る」を押してください。アプリを作っている友だちにメールで届きます。" : "最後に「送る」を押してください。"),
     feld("気づいたこと、いまいちなところ", "何でも遠慮なく書いてください。なくてもOKです。", notiz),
-    feld("お名前（なくてもOK）", "", name), info, hilfe, mehr], [knopf("戻る", () => zeige(runden[r].length - 1), true), ab]);
+    feld("お名前（なくてもOK）", "", name), info, hilfe, mehr], [knopf("戻る", () => zeige(texte.length - 1), true), ab]);
   malen();
 }
 
-window.paketDaten = (daten) => {
-  runden = daten;
-  runde = Math.min(stand.runde || 0, runden.length - 1);
-  if (stand.stelle >= runden[runde].length) ende();
-  else if (stand.stelle >= 0) zeige(stand.stelle);
-  else start();
-};
-const s = document.createElement("script");
-s.src = "p/" + String(paket).padStart(2, "0") + ".js";
-s.onerror = () => seite([el("h1", "", "ページが見つかりません"), el("p", "", "リンクをもう一度確認してください。")], []);
-document.body.append(s);
+const offen = vorgabe ? vorgabe[0] : stand.runde;
+if (!offen) start();
+else laden(offen, () => (stand.stelle >= texte.length ? ende() : zeige(stand.stelle)),
+  () => seite([el("h1", "", "ページが見つかりません"), el("p", "", "もう一度開いてください。")], [knopf("もう一度", () => location.reload())]));
 </script>
 </body>
 </html>
