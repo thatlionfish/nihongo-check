@@ -17,7 +17,10 @@ p { margin: 0 0 12px; }
 .satz.an { background: #f7dfc2; }
 .wahl { display: block; padding-left: 1.6em; text-indent: -1.2em; font-size: 16px; line-height: 1.7; }
 .wahl.gut { font-weight: 700; }
-textarea { display: block; width: 100%; margin: 4px 0 14px; padding: 8px 12px; border: 1px solid #c9b8a0; border-radius: 8px; background: #fff; color: inherit; font-family: inherit; font-size: 17px; line-height: 1.6; }
+textarea, input { display: block; width: 100%; margin: 4px 0 14px; padding: 8px 12px; border: 1px solid #c9b8a0; border-radius: 8px; background: #fff; color: inherit; font-family: inherit; font-size: 17px; line-height: 1.6; }
+label { display: block; margin-top: 20px; }
+label .klein { display: block; line-height: 1.6; }
+#name { min-height: 48px; }
 details { margin-top: 24px; border-top: 1px solid #e3dccf; padding-top: 8px; }
 summary { min-height: 48px; padding: 8px 0; color: #6f675d; font-size: 16px; cursor: pointer; }
 footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #faf8f4; border-top: 1px solid #e3dccf; }
@@ -26,7 +29,7 @@ footer div { max-width: 560px; margin: 0 auto; display: flex; gap: 10px; }
 .knopf:disabled { opacity: .55; cursor: default; }
 .knopf.breit { display: block; width: 100%; margin-top: 12px; }
 .knopf.leise { flex: 0 0 auto; padding: 0 18px; background: #e9e3d7; color: #2a2723; font-weight: 400; }
-button:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 3px solid #b5673a; outline-offset: 2px; }
+button:focus-visible, summary:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px solid #b5673a; outline-offset: 2px; }
 rt { font-size: 10px; }
 [hidden] { display: none !important; }
 </style>
@@ -120,21 +123,30 @@ function ergebnis() {
   }
   if (ok.length) aus.push("OK: " + ok.join(", "));
   if (gesehen.length) aus.push("問題も見た: " + gesehen.join(", "));
-  const notiz = (stand.neu["notiz-" + runde] || "").replace(/\s+/g, " ").trim();
+  const notiz = (stand.neu["notiz-" + runde] || "").split("\n").map((z) => z.trim()).filter(Boolean).join(" / ");
+  const name = (stand.name || "").trim();
   if (notiz) aus.push("ひとこと: " + notiz);
+  if (name) aus.push("名前: " + name);
   return aus.join("\n");
 }
 
 function ende() {
   const r = runde, nid = "notiz-" + r;
   stand.stelle = runden[r].length; stand.fertig[r] = 1; merken();
-  const info = el("p"), notiz = el("textarea"), hilfe = el("div");
+  const info = el("p"), notiz = el("textarea"), name = el("input"), hilfe = el("div");
   let laeuft = false;
   info.setAttribute("role", "status");
-  notiz.rows = 3; notiz.value = stand.neu[nid] || "";
-  notiz.placeholder = "ほかに気づいたこと、お名前など（なくてもOK）";
-  notiz.setAttribute("aria-label", notiz.placeholder);
+  notiz.id = "notiz"; notiz.rows = 4; notiz.maxLength = 3000; notiz.value = stand.neu[nid] || "";
+  notiz.placeholder = "例：この話はつまらない、ここがわかりにくい";
   notiz.oninput = () => { stand.neu[nid] = notiz.value; merken(); malen(); };
+  name.id = "name"; name.type = "text"; name.maxLength = 60; name.autocomplete = "name"; name.value = stand.name || "";
+  name.oninput = () => { stand.name = name.value; merken(); malen(); };
+  function feld(titel, hinweis, f) {
+    const l = el("label", "", titel);
+    if (hinweis) l.append(el("span", "klein", hinweis));
+    l.append(f);
+    return l;
+  }
 
   async function kopieren() {
     const text = ergebnis();
@@ -185,7 +197,8 @@ function ende() {
   }
   seite([el("h1", "", "おつかれさまでした！"),
     el("p", "", BRIEFKASTEN ? "最後に「送る」を押してください。アプリを作っている友だちにメールで届きます。" : "最後に「送る」を押してください。"),
-    notiz, info, hilfe, mehr], [knopf("戻る", () => zeige(runden[r].length - 1), true), ab]);
+    feld("気づいたこと、いまいちなところ", "何でも遠慮なく書いてください。なくてもOKです。", notiz),
+    feld("お名前（なくてもOK）", "", name), info, hilfe, mehr], [knopf("戻る", () => zeige(runden[r].length - 1), true), ab]);
   malen();
 }
 
